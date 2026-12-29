@@ -24,6 +24,46 @@
 const T=THREE,scene=document.querySelector('a-scene'),$=id=>document.getElementById(id);
 let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
 const solids=[];
+function collectHandColliders(){
+ scene.object3D.updateMatrixWorld(true);const colliders=[];
+ scene.object3D.traverse(o=>{
+  for(let p=o;p;p=p.parent)if(p.userData.localMirror)return;
+  if(!o.isMesh||o.isInstancedMesh||o.geometry?.type==='PlaneGeometry'||o.material?.type==='ShaderMaterial')return;
+  if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
+  if(o.geometry.boundingSphere)colliders.push({mesh:o,sphere:o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld)});
+ });
+ return colliders;
+}
+function handSurfacePush(start,end,colliders,raycaster,line,closest){
+ const delta=end.clone().sub(start),distance=delta.length();if(distance<.001)return null;
+ line.set(start,end);const candidates=[];
+ for(const c of colliders){line.closestPointToPoint(c.sphere.center,true,closest);if(closest.distanceToSquared(c.sphere.center)<=(c.sphere.radius+.15)**2)candidates.push(c.mesh)}
+ if(!candidates.length)return null;
+ raycaster.set(start,delta.clone().multiplyScalar(1/distance));raycaster.far=distance;
+ for(const hit of raycaster.intersectObjects(candidates,false)){
+  const normal=hit.face.normal.clone().applyMatrix3(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+  if(normal.dot(delta)>0)normal.negate();
+  const into=delta.dot(normal);if(into<-.001)return normal.multiplyScalar(-into);
+ }
+ return null;
+}
+function handTreePush(start,end){
+ const delta=end.clone().sub(start),lengthSq=delta.x*delta.x+delta.z*delta.z;if(lengthSq<.000001)return null;
+ for(const [x,z,r,height,handSolid] of solids){
+  if(!handSolid)continue;
+  const t=T.MathUtils.clamp(((x-start.x)*delta.x+(z-start.z)*delta.z)/lengthSq,0,1);
+  const px=start.x+delta.x*t-x,pz=start.z+delta.z*t-z,dist=Math.hypot(px,pz),radius=r+.15;
+  if(dist>radius)continue;
+  const entry=t-Math.sqrt(Math.max(0,radius*radius-dist*dist)/lengthSq);
+  if(entry>1||start.y+delta.y*T.MathUtils.clamp(entry,0,1)<0||start.y+delta.y*T.MathUtils.clamp(entry,0,1)>height)continue;
+  const ex=start.x+delta.x*entry-x,ez=start.z+delta.z*entry-z,n=Math.hypot(ex,ez);
+  if(n<.001)continue;
+  const nx=ex/n,nz=ez/n,into=delta.x*nx+delta.z*nz;
+  if(into<-.001)return new T.Vector3(-into*(1-Math.max(0,entry))*nx,0,-into*(1-Math.max(0,entry))*nz);
+ }
+ return null;
+}
+let mirrorFrame,mirrorAvatar;
 const edge=a=>26+2.8*Math.sin(3*a+1)+1.8*Math.sin(5*a+2)+.8*Math.sin(9*a);
 function mesh(geo,color,parent,extra){const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.85,...extra}));m.castShadow=m.receiveShadow=true;parent.add(m);return m}
 function rough(geo,a){const p=geo.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),s=1+a*Math.sin(x*7+y*11)*Math.cos(z*9);p.setXYZ(i,x*s,y*s,z*s)}geo.computeVertexNormals();return geo}
@@ -41,9 +81,9 @@ function world(){
  for(let i=0;i<100;i++){
   const x=(rnd()-.5)*52,z=(rnd()-.5)*52;if(Math.hypot(x+13,z-10)<6||Math.hypot(x,z)<3||(Math.abs(x)<5&&z>17)||Math.hypot(x,z)>edge(Math.atan2(z,x))-3)continue;
   if(i%3){tree(x,z);
-  }else{const r=.5+rnd()*.7,m=mesh(rough(new T.DodecahedronGeometry(r,2),.1),0x77756d,w);m.position.set(x,r*.5,z);solids.push([x,z,r])}
+  }else{const r=.5+rnd()*.7,m=mesh(rough(new T.DodecahedronGeometry(r,2),.1),0x77756d,w);m.position.set(x,r*.5,z);solids.push([x,z,r,r,true])}
  }
- for(let i=0;i<100;i++){const a=i/100*Math.PI*2,r=edge(a)+2,m=mesh(rough(new T.DodecahedronGeometry(2.1+rnd()*.8,2),.12),0x6b665e,w);m.position.set(Math.cos(a)*r,1,Math.sin(a)*r);m.scale.y=1.2+rnd()*.8;m.rotation.y=rnd()*6;if(Math.abs(m.position.x)<5&&m.position.z>0)w.remove(m)}
+ for(let i=0;i<100;i++){const a=i/100*Math.PI*2,r=edge(a)+2,m=mesh(rough(new T.DodecahedronGeometry(2.1+rnd()*.8,2),.12),0x6b665e,w);m.position.set(Math.cos(a)*r,1,Math.sin(a)*r);m.scale.y=1.2+rnd()*.8;m.rotation.y=rnd()*6;if(Math.abs(m.position.x)<5&&m.position.z>0)w.remove(m);else solids.push([m.position.x,m.position.z,2.9,6])}
  tree(-17.2,10);forest(w);ground(floor,w);
  cave(w);
 }
@@ -59,7 +99,7 @@ function press(k){
  show();
 }
 function cave(w){
- const rock=(r,x,y,z)=>{const m=mesh(rough(new T.DodecahedronGeometry(r,2),.1),0x4d4842,w);m.position.set(x,y,z);return m};
+ const rock=(r,x,y,z)=>{const m=mesh(rough(new T.DodecahedronGeometry(r,2),.1),0x4d4842,w);m.position.set(x,y,z);solids.push([x,z,r,y+r*2]);return m};
  {const tex=noise('#77716a');tex.repeat.set(6,6);const stone={map:tex,bumpMap:tex,bumpScale:8,roughness:1,side:T.DoubleSide};
  const geo=new T.CylinderGeometry(2.4,2.4,17.5,56,36,true),p=geo.attributes.position;
  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=Math.atan2(z,x),k=1+.05*Math.sin(5*a+y*2.3)*Math.cos(3*a-y*3.1)+.03*Math.sin(11*a+y*5);p.setXYZ(i,x*k,y,z*k)}
@@ -123,6 +163,7 @@ function cave(w){
    keys.push({k,x,z,w:wd,kb});
   }
  });
+ buildMirror(w);
  show();
 }
 const inside=(x,z)=>Math.hypot(x,z)<edge(Math.atan2(z,x))-.8||(Math.abs(x)<1.5&&z>18&&z<41)||Math.hypot(x,z-45)<5.4;
@@ -139,7 +180,7 @@ function item(list,pos,scale,quat,color){F[list].push([new T.Matrix4().compose(p
 const V3=(x,y,z)=>new T.Vector3(x,y,z),pick=a=>a[Math.floor(rnd()*a.length)],turn=(x,y,z)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z));
 function tree(x,z){
  const h=3+rnd()*3.5,r=.18+rnd()*.17,bark=pick([0x4a3628,0x38302a,0x6a5c4e,0x33241a,0x4d463c]),shape=pick([0,1,2]),green=pick([0,1,2]);
- solids.push([x,z,r+.08]);
+ solids.push([x,z,r+.08,h,true]);
  item('trunk',V3(x,h/2,z),V3(r,h,r),null,bark);
  for(let k=0;k<5;k++){const a=k*1.26+rnd(),len=r*2+rnd()*.5,d=V3(Math.cos(a),-.45,Math.sin(a)).normalize();item('root',V3(x+d.x*(r*.6+len/2),.16+d.y*len*.25,z+d.z*(r*.6+len/2)),V3(r*.45,len,r*.45),new T.Quaternion().setFromUnitVectors(Y,d),bark)}
  for(let j=0;j<6;j++){
@@ -186,7 +227,7 @@ function hut(w){
  const woods=['#8e4522','#a65a28','#76361c'].map(c=>{const t=acacia(c);return new T.MeshStandardMaterial({map:t,bumpMap:t,bumpScale:2,roughness:.75})});
  const add=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;H.add(m);return m};
  const plank=(wd,ht,dp,x,y,z)=>{const g=new T.BoxGeometry(wd,ht,dp,1,10,1),p=g.attributes.position;for(let i=0;i<p.count;i++){const j=Math.sin(p.getY(i)*9+x*13+z*7)*.012;p.setX(i,p.getX(i)+j);p.setZ(i,p.getZ(i)+j)}return add(g,pick(woods),x,y,z)};
- const block=(x,z)=>solids.push([x-13,z+10,.22]);
+ const block=(x,z)=>solids.push([x-13,z+10,.22,3]);
  for(let z=-2.4;z<=2.41;z+=.3){const h=2.5+rnd()*.25;plank(.27,h,.12,-2.5,h/2,z).rotation.y=Math.PI/2;block(-2.5,z)}
  for(const side of [-2.55,2.55])for(let x=-2.35;x<1.5;x+=.3){const h=x<0?2.4+rnd()*.25:1.6-x*.6+rnd()*.15;plank(.27,h,.12,x,h/2,side);block(x,side)}
  for(const [x,z,h] of [[-2.5,-2.55,3],[-2.5,2.55,3],[0,-2.55,3],[0,2.55,3]]){add(new T.CylinderGeometry(.14,.18,h,10),woods[2],x,h/2,z);block(x,z)}
@@ -242,6 +283,30 @@ function avatar(id){
  g.hands=[0,1].map(()=>blob(g,mat,.12,0,0,0,1.1,.85,1.2));g.arms=[0,1].map(()=>limb(g,mat,.1));
  scene.object3D.add(g);return g;
 }
+function buildMirror(w){
+ mirrorFrame=new T.Group();mirrorFrame.position.set(3,0,44);mirrorFrame.rotation.y=Math.atan2(-3,2);mirrorFrame.userData.localMirror=true;w.add(mirrorFrame);
+ const wood=0x684126;
+ for(const x of [-1.1,1.1])mesh(new T.BoxGeometry(.2,2.4,.16),wood,mirrorFrame).position.x=x;
+ for(const y of [-1.1,1.1])mesh(new T.BoxGeometry(2.4,.2,.16),wood,mirrorFrame).position.y=y;
+ const panel=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshPhysicalMaterial({color:0x101419,metalness:.8,roughness:.08,clearcoat:1,clearcoatRoughness:.05}));
+ panel.position.z=.081;mirrorFrame.add(panel);
+ mirrorAvatar=avatar('local-mirror');mirrorAvatar.userData.localMirror=true;mirrorFrame.add(mirrorAvatar);
+}
+function updateMirror(rig,cam,hands){
+ if(!mirrorFrame||!mirrorAvatar)return;
+ const worldHead=cam.getWorldPosition(new T.Vector3()),head=mirrorFrame.worldToLocal(worldHead.clone());head.z=.1;
+ mirrorAvatar.body.position.copy(head);
+ const forward=cam.getWorldDirection(new T.Vector3()).applyQuaternion(mirrorFrame.getWorldQuaternion(new T.Quaternion()).invert());forward.z*=-1;
+ const yaw=Math.atan2(-forward.x,-forward.z);mirrorAvatar.body.rotation.set(0,yaw,0);
+ for(let i=0;i<hands.length;i++){
+  const hand=hands[i],worldHand=hand.active?hand.paw.position.clone().add(rig):worldHead.clone().add(new T.Vector3(i?.35:-.35,-.65,0));
+  const localHand=mirrorFrame.worldToLocal(worldHand);localHand.z=.1;mirrorAvatar.hands[i].position.copy(localHand);
+  const x=i?.34:-.34,c=Math.cos(yaw),s=Math.sin(yaw);
+  stretch(mirrorAvatar.arms[i],new T.Vector3(x*c,-.3,-x*s).add(head),localHand);
+ }
+ const color=it&&it===me?0x990008:me?COLORS[[...me].reduce((sum,c)=>sum+c.charCodeAt(0),0)%COLORS.length]:0x35d06a;
+ if(mirrorAvatar.currentMirrorColor!==color){mirrorAvatar.currentMirrorColor=color;mirrorAvatar.mat.color.setHex(color);mirrorAvatar.mat.emissive.setHex(color)}
+}
 function splat(p){for(let i=0;i<30;i++){const m=mesh(new T.SphereGeometry(.02+Math.random()*.05,6,4),0x8a0010,scene.object3D,{roughness:.2});m.position.fromArray(p);bits.push({m,v:new T.Vector3((Math.random()-.5)*4,Math.random()*3,(Math.random()-.5)*4),life:6})}}
 function receive(d){
  if(d.it!==undefined&&d.it!==it){it=d.it;safe=performance.now()+3000}
@@ -285,6 +350,7 @@ $('btn').onclick=()=>{code=$('room').value;join(code)};
 AFRAME.registerComponent('game',{
  init(){
   world();polish(scene.object3D);wall(scene.object3D);hut(scene.object3D);$('rig').object3D.position.set(0,0,46);this.vel=new T.Vector3();
+  this.handColliders=collectHandColliders();this.handRaycaster=new T.Raycaster();this.handLine=new T.Line3();this.handClosest=new T.Vector3();
   this.hands=['lh','rh'].map(id=>{
    const el=$(id),paw=blob($('rig').object3D,slime(0x35d06a),.11,0,0,0),h={el,c:el.object3D,paw,prev:new T.Vector3(),down:false,active:false};
    paw.visible=false;
@@ -300,12 +366,38 @@ AFRAME.registerComponent('game',{
    if(!h.active){h.down=false;continue}
    const reach=h.c.position.clone().sub(head).multiplyScalar(1.6).add(head),down=!this.falling&&rig.y+reach.y<.2;
    if(down&&h.down){move.add(h.prev.clone().sub(reach));n++}
+   else if(!down){
+    const start=h.prev.clone().add(rig),end=reach.clone().add(rig),push=handTreePush(start,end)||handSurfacePush(start,end,this.handColliders,this.handRaycaster,this.handLine,this.handClosest);
+    if(push){move.add(push);n++}
+   }
    h.prev.copy(reach);h.down=down;h.paw.position.copy(reach);if(down)h.paw.position.y=.12-rig.y;
   }
   if(n){move.divideScalar(n);rig.add(move);this.vel.lerp(move.clone().divideScalar(d),Math.min(1,18*d)).clampLength(0,7)}
   else{this.vel.y-=9.8*d;this.vel.multiplyScalar(1-.02*this.vel.length()*d);rig.addScaledVector(this.vel,d)}
   if(rig.y<=0&&!this.falling){rig.y=0;if(!n){this.vel.y=0;const v=Math.hypot(this.vel.x,this.vel.z),k=v?Math.max(0,v-.55*9.8*d)/v:0;this.vel.x*=k;this.vel.z*=k}}
-  for(const [x,z,r] of solids){const dx=rig.x+head.x-x,dz=rig.z+head.z-z,l=Math.hypot(dx,dz);if(l<r+.2&&l){rig.x+=dx/l*(r+.2-l);rig.z+=dz/l*(r+.2-l);const into=(this.vel.x*dx+this.vel.z*dz)/l;if(into<0){this.vel.x-=1.25*into*dx/l;this.vel.z-=1.25*into*dz/l}}}
+  for(const [x,z,r] of solids){
+   const radius=r+.2,sx=ox+head.x-x,sz=oz+head.z-z,mx=rig.x-ox,mz=rig.z-oz;
+   let nx, nz, contact=false;
+   const startDist=Math.hypot(sx,sz);
+   if(startDist<radius){
+    let dx=rig.x+head.x-x,dz=rig.z+head.z-z,dist=Math.hypot(dx,dz);
+    if(dist>=radius)continue;
+    if(dist<.001){dx=sx;dz=sz;dist=Math.hypot(dx,dz);if(dist<.001){dx=1;dz=0;dist=1}}
+    nx=dx/dist;nz=dz/dist;rig.x+=nx*(radius-dist);rig.z+=nz*(radius-dist);contact=true;
+   }else{
+    const a=mx*mx+mz*mz,b=2*(sx*mx+sz*mz),c=sx*sx+sz*sz-radius*radius,disc=b*b-4*a*c;
+    if(a>.000001&&disc>=0){
+     const t=(-b-Math.sqrt(disc))/(2*a);
+     if(t>=0&&t<=1){
+      const length=Math.sqrt(a),safeT=Math.max(0,t-.01/length),cx=sx+mx*t,cz=sz+mz*t,normalLength=Math.hypot(cx,cz);
+      rig.x=ox+mx*safeT;rig.z=oz+mz*safeT;nx=cx/normalLength;nz=cz/normalLength;contact=true;
+     }
+    }
+   }
+   if(!contact)continue;
+   const into=this.vel.x*nx+this.vel.z*nz;
+   if(into<0){this.vel.x-=1.25*into*nx;this.vel.z-=1.25*into*nz}
+  }
   if(this.falling||lost(rig.x+head.x,rig.z+head.z)){
    this.falling=true;
    if(rig.y<-12){rig.set(-head.x,0,46-head.z);this.vel.set(0,0,0);this.falling=false}
@@ -318,6 +410,7 @@ AFRAME.registerComponent('game',{
   for(const h of this.hands){const p=h.paw.position.clone().add(rig),key=keys.find(k=>{const l=k.kb.worldToLocal(p.clone());return Math.abs(l.x-k.x)<k.w/2&&Math.abs(l.z-k.z)<.075&&l.y>-.05&&l.y<.13});if(key&&h.key!==key&&now-pressed>300){pressed=now;press(key.k)}h.key=key}
   for(let i=bits.length;i--;){const b=bits[i];b.v.y-=9.8*d;b.m.position.addScaledVector(b.v,d);if(b.m.position.y<.02){b.m.position.y=.02;if(b.v.y<-1.5){b.v.y*=-.3;b.v.x*=.6;b.v.z*=.6}else{b.v.set(0,0,0);b.m.scale.set(1.6,.2,1.6)}}if((b.life-=d)<0){scene.object3D.remove(b.m);bits.splice(i,1)}}
   for(const h of this.hands){const x=rig.x+h.paw.position.x,z=rig.z+h.paw.position.z,l=Math.hypot(x,z),m=edge(Math.atan2(z,x))-.3;if(z<18&&l>m&&!this.falling){h.paw.position.x-=x*(1-m/l);h.paw.position.z-=z*(1-m/l)}}
+  updateMirror(rig,cam,this.hands);
   $('hud').textContent=!me?'':it===me?'YOU ARE IT':'RUN!';
   if(!me||now-last<50)return;last=now;
   const mine={name:myName,head:head.clone().add(rig).toArray(),yaw:cam.rotation.y,hands:this.hands.map(h=>h.paw.position.clone().add(rig).toArray())};
