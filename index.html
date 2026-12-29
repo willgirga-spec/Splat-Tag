@@ -298,7 +298,7 @@ AFRAME.registerComponent('game',{
   const rig=$('rig').object3D.position,cam=$('cam').object3D,head=cam.position,move=new T.Vector3(),ox=rig.x,oz=rig.z;let n=0;
   for(const h of this.hands){
    if(!h.active){h.down=false;continue}
-   const reach=h.c.position.clone().sub(head).multiplyScalar(1.6).add(head),down=!this.falling&&rig.y+reach.y<.45;
+   const reach=h.c.position.clone().sub(head).multiplyScalar(1.6).add(head),down=!this.falling&&rig.y+reach.y<.2;
    if(down&&h.down){move.add(h.prev.clone().sub(reach));n++}
    h.prev.copy(reach);h.down=down;h.paw.position.copy(reach);if(down)h.paw.position.y=.12-rig.y;
   }
