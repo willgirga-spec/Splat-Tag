@@ -11,7 +11,7 @@
 </head>
 <body>
 <div id="join"><input id="room" placeholder="Room code" maxlength="12"> <button id="btn">Join</button> <span id="status"></span></div>
-<div id="controls">Move with the left controller stick or WASD</div>
+<div id="controls">Push off the ground with your tracked hands to move</div>
 <div id="hud"></div>
 <a-scene light="defaultLightsEnabled: false" renderer="antialias: true; toneMapping: ACESFilmic; colorManagement: true" shadow="type: pcfsoft">
  <a-entity id="rig">
@@ -49,26 +49,7 @@ function world(){
 }
 function canvasMat(wd,ht){const c=document.createElement('canvas');c.width=wd;c.height=ht;const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;const m=new T.MeshBasicMaterial({map:t,transparent:true,toneMapped:false});m.draw=(lines,size,color,bg,glow=0)=>{const g=c.getContext('2d');g.clearRect(0,0,wd,ht);if(bg){g.fillStyle=bg;g.fillRect(0,0,wd,ht)}g.font=`bold ${size}px system-ui`;g.textAlign='center';g.textBaseline='middle';g.fillStyle=color;g.shadowColor=color;g.shadowBlur=glow;lines.forEach((l,i)=>g.fillText(l,wd/2,ht/2+(i-(lines.length-1)/2)*size*1.3));t.needsUpdate=true};return m}
 function panel(parent,wd,ht,mat,x,y,z){const m=new T.Mesh(new T.PlaneGeometry(wd,ht),mat);m.position.set(x,y,z);parent.add(m);return m}
-const keys=[],screen=canvasMat(768,384),moveKeys=new Set();let myName='Gorilla',code='',field='code',status='Type a room code, touch JOIN',pressed=0;
-const moveKeyCodes=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight']);
-window.addEventListener('keydown',e=>{if(moveKeyCodes.has(e.code)&&!['INPUT','TEXTAREA'].includes(e.target?.tagName)){moveKeys.add(e.code);e.preventDefault()}});
-window.addEventListener('keyup',e=>moveKeys.delete(e.code));
-window.addEventListener('blur',()=>moveKeys.clear());
-function movementInput(yaw){
- let x=Number(moveKeys.has('KeyD')||moveKeys.has('ArrowRight'))-Number(moveKeys.has('KeyA')||moveKeys.has('ArrowLeft'));
- let z=Number(moveKeys.has('KeyS')||moveKeys.has('ArrowDown'))-Number(moveKeys.has('KeyW')||moveKeys.has('ArrowUp'));
- const session=scene.renderer?.xr?.getSession?.();
- const pad=session?.inputSources?.find(s=>s.handedness==='left'&&s.gamepad)?.gamepad||
-  [...(navigator.getGamepads?.()||[])].find(p=>p?.connected);
- if(pad){
-  const axis=pad.mapping==='xr-standard'?2:0,sx=pad.axes[axis]||0,sy=pad.axes[axis+1]||0;
-  if(Math.hypot(sx,sy)>.18){x=sx;z=sy}
- }
- const v=new T.Vector3(x,0,z);
- if(v.lengthSq()>1)v.normalize();
- v.applyAxisAngle(new T.Vector3(0,1,0),yaw);
- return v;
-}
+const keys=[],screen=canvasMat(768,384);let myName='Gorilla',code='',field='code',status='Type a room code, touch JOIN',pressed=0;
 function show(){screen.draw([(field==='code'?'> ':'')+'Room: '+code,(field==='name'?'> ':'')+'Name: '+myName,status],40,'#7dffa0','#06140c')}
 function say(text){status=text;$('status').textContent=text;show()}
 function press(k){
@@ -314,15 +295,15 @@ AFRAME.registerComponent('game',{
  },
  tick(now,ms){
   const d=Math.min(ms,33)/1000;if(!d)return;wobble.value=now/1000;
-  const rig=$('rig').object3D.position,cam=$('cam').object3D,head=cam.position,move=new T.Vector3(),walk=movementInput(cam.rotation.y),ox=rig.x,oz=rig.z;let n=0;
+  const rig=$('rig').object3D.position,cam=$('cam').object3D,head=cam.position,move=new T.Vector3(),ox=rig.x,oz=rig.z;let n=0;
   for(const h of this.hands){
    if(!h.active){h.down=false;continue}
-   const reach=h.c.position.clone().sub(head).multiplyScalar(1.6).add(head),down=!this.falling&&rig.y+reach.y<.12;
+   const reach=h.c.position.clone().sub(head).multiplyScalar(1.6).add(head),down=!this.falling&&rig.y+reach.y<.45;
    if(down&&h.down){move.add(h.prev.clone().sub(reach));n++}
    h.prev.copy(reach);h.down=down;h.paw.position.copy(reach);if(down)h.paw.position.y=.12-rig.y;
   }
   if(n){move.divideScalar(n);rig.add(move);this.vel.lerp(move.clone().divideScalar(d),Math.min(1,18*d)).clampLength(0,7)}
-  else{this.vel.y-=9.8*d;this.vel.multiplyScalar(1-.02*this.vel.length()*d);if(walk.lengthSq()){this.vel.x=walk.x*4.2;this.vel.z=walk.z*4.2}rig.addScaledVector(this.vel,d)}
+  else{this.vel.y-=9.8*d;this.vel.multiplyScalar(1-.02*this.vel.length()*d);rig.addScaledVector(this.vel,d)}
   if(rig.y<=0&&!this.falling){rig.y=0;if(!n){this.vel.y=0;const v=Math.hypot(this.vel.x,this.vel.z),k=v?Math.max(0,v-.55*9.8*d)/v:0;this.vel.x*=k;this.vel.z*=k}}
   for(const [x,z,r] of solids){const dx=rig.x+head.x-x,dz=rig.z+head.z-z,l=Math.hypot(dx,dz);if(l<r+.2&&l){rig.x+=dx/l*(r+.2-l);rig.z+=dz/l*(r+.2-l);const into=(this.vel.x*dx+this.vel.z*dz)/l;if(into<0){this.vel.x-=1.25*into*dx/l;this.vel.z-=1.25*into*dz/l}}}
   if(this.falling||lost(rig.x+head.x,rig.z+head.z)){
