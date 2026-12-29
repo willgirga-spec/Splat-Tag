@@ -4,15 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Splat Tag Online</title>
-<script src="https://cdn.jsdelivr.net/npm/aframe@1.5.0/dist/aframe-master.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<style>#join{position:fixed;z-index:9;top:10px;left:10px;background:#fff;padding:10px;border-radius:8px;font:16px system-ui}</style>
+<link rel="icon" href="data:,">
+<script src="./vendor/aframe.min.js"></script>
+<script src="./vendor/peerjs.min.js"></script>
+<style>#join{position:fixed;z-index:9;top:10px;left:10px;background:#fff;padding:10px;border-radius:8px;font:16px system-ui}#hud{position:fixed;z-index:8;left:50%;bottom:18px;transform:translateX(-50%);color:#fff;font:700 28px system-ui;text-shadow:0 2px 8px #000;text-align:center;pointer-events:none}</style>
 </head>
 <body>
 <div id="join"><input id="room" placeholder="Room code" maxlength="12"> <button id="btn">Join</button> <span id="status"></span></div>
+<div id="hud"></div>
 <a-scene light="defaultLightsEnabled: false" renderer="antialias: true; toneMapping: ACESFilmic; colorManagement: true" shadow="type: pcfsoft">
  <a-entity id="rig">
-  <a-camera id="cam" position="0 1.6 0" wasd-controls-enabled="false"><a-text id="hud" align="center" position="0 .3 -1" width="1.3"></a-text></a-camera>
+  <a-camera id="cam" position="0 1.6 0" wasd-controls-enabled="false"></a-camera>
   <a-entity id="lh" meta-touch-controls="hand: left; model: false"></a-entity>
   <a-entity id="rh" meta-touch-controls="hand: right; model: false"></a-entity>
  </a-entity>
@@ -308,7 +310,7 @@ AFRAME.registerComponent('game',{
   for(const h of this.hands){const p=h.paw.position.clone().add(rig),key=keys.find(k=>{const l=k.kb.worldToLocal(p.clone());return Math.abs(l.x-k.x)<k.w/2&&Math.abs(l.z-k.z)<.075&&l.y>-.05&&l.y<.13});if(key&&h.key!==key&&now-pressed>300){pressed=now;press(key.k)}h.key=key}
   for(let i=bits.length;i--;){const b=bits[i];b.v.y-=9.8*d;b.m.position.addScaledVector(b.v,d);if(b.m.position.y<.02){b.m.position.y=.02;if(b.v.y<-1.5){b.v.y*=-.3;b.v.x*=.6;b.v.z*=.6}else{b.v.set(0,0,0);b.m.scale.set(1.6,.2,1.6)}}if((b.life-=d)<0){scene.object3D.remove(b.m);bits.splice(i,1)}}
   for(const h of this.hands){const x=rig.x+h.paw.position.x,z=rig.z+h.paw.position.z,l=Math.hypot(x,z),m=edge(Math.atan2(z,x))-.3;if(z<18&&l>m&&!this.falling){h.paw.position.x-=x*(1-m/l);h.paw.position.z-=z*(1-m/l)}}
-  $('hud').setAttribute('value',!me?'':it===me?'YOU ARE IT':'RUN!');
+  $('hud').textContent=!me?'':it===me?'YOU ARE IT':'RUN!';
   if(!me||now-last<50)return;last=now;
   const mine={name:myName,head:head.clone().add(rig).toArray(),yaw:cam.rotation.y,hands:this.hands.map(h=>h.paw.position.clone().add(rig).toArray())};
   if(host){state[me]=mine;judge();receive({players:state});send({players:state,it})}else send(mine);
