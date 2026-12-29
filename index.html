@@ -63,7 +63,7 @@ function handTreePush(start,end){
  }
  return null;
 }
-let mirrorFrame,mirrorAvatar;
+let mirrorFrame,mirrorContents,mirrorAvatar;
 const edge=a=>26+2.8*Math.sin(3*a+1)+1.8*Math.sin(5*a+2)+.8*Math.sin(9*a);
 function mesh(geo,color,parent,extra){const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.85,...extra}));m.castShadow=m.receiveShadow=true;parent.add(m);return m}
 function rough(geo,a){const p=geo.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),s=1+a*Math.sin(x*7+y*11)*Math.cos(z*9);p.setXYZ(i,x*s,y*s,z*s)}geo.computeVertexNormals();return geo}
@@ -285,22 +285,25 @@ function avatar(id){
 }
 function buildMirror(w){
  mirrorFrame=new T.Group();mirrorFrame.position.set(3,0,44);mirrorFrame.rotation.y=Math.atan2(-3,2);mirrorFrame.userData.localMirror=true;w.add(mirrorFrame);
+ mirrorContents=new T.Group();mirrorContents.position.y=1.2;mirrorFrame.add(mirrorContents);
  const wood=0x684126;
- for(const x of [-1.1,1.1])mesh(new T.BoxGeometry(.2,2.4,.16),wood,mirrorFrame).position.x=x;
- for(const y of [-1.1,1.1])mesh(new T.BoxGeometry(2.4,.2,.16),wood,mirrorFrame).position.y=y;
+ for(const x of [-1.1,1.1])mesh(new T.BoxGeometry(.2,2.4,.16),wood,mirrorContents).position.x=x;
+ for(const y of [-1.1,1.1])mesh(new T.BoxGeometry(2.4,.2,.16),wood,mirrorContents).position.y=y;
  const panel=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshPhysicalMaterial({color:0x101419,metalness:.8,roughness:.08,clearcoat:1,clearcoatRoughness:.05}));
- panel.position.z=.081;mirrorFrame.add(panel);
- mirrorAvatar=avatar('local-mirror');mirrorAvatar.userData.localMirror=true;mirrorFrame.add(mirrorAvatar);
+ panel.position.z=.081;mirrorContents.add(panel);
+ mirrorAvatar=avatar('local-mirror');mirrorAvatar.userData.localMirror=true;mirrorContents.add(mirrorAvatar);
 }
 function updateMirror(rig,cam,hands){
  if(!mirrorFrame||!mirrorAvatar)return;
- const worldHead=cam.getWorldPosition(new T.Vector3()),head=mirrorFrame.worldToLocal(worldHead.clone());head.z=.1;
+ const worldHead=cam.getWorldPosition(new T.Vector3()),head=mirrorContents.worldToLocal(worldHead.clone());
+ head.x=T.MathUtils.clamp(head.x,-.45,.45);head.y=T.MathUtils.clamp(head.y,0,.6);head.z=.1;
  mirrorAvatar.body.position.copy(head);
  const forward=cam.getWorldDirection(new T.Vector3()).applyQuaternion(mirrorFrame.getWorldQuaternion(new T.Quaternion()).invert());forward.z*=-1;
  const yaw=Math.atan2(-forward.x,-forward.z);mirrorAvatar.body.rotation.set(0,yaw,0);
  for(let i=0;i<hands.length;i++){
   const hand=hands[i],worldHand=hand.active?hand.paw.position.clone().add(rig):worldHead.clone().add(new T.Vector3(i?.35:-.35,-.65,0));
-  const localHand=mirrorFrame.worldToLocal(worldHand);localHand.z=.1;mirrorAvatar.hands[i].position.copy(localHand);
+  const localHand=mirrorContents.worldToLocal(worldHand);
+  localHand.x=T.MathUtils.clamp(localHand.x,-.85,.85);localHand.y=T.MathUtils.clamp(localHand.y,-.85,.85);localHand.z=.1;mirrorAvatar.hands[i].position.copy(localHand);
   const x=i?.34:-.34,c=Math.cos(yaw),s=Math.sin(yaw);
   stretch(mirrorAvatar.arms[i],new T.Vector3(x*c,-.3,-x*s).add(head),localHand);
  }
