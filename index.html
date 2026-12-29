@@ -15,7 +15,7 @@
 <div id="hud"></div>
 <a-scene light="defaultLightsEnabled: false" renderer="antialias: true; toneMapping: ACESFilmic; colorManagement: true" shadow="type: pcfsoft">
  <a-entity id="rig">
-  <a-camera id="cam" position="0 1.6 0" wasd-controls-enabled="false"></a-camera>
+  <a-camera id="cam" position="0 1.4 0" wasd-controls-enabled="false"></a-camera>
   <a-entity id="lh" oculus-touch-controls="hand: left; model: false"></a-entity>
   <a-entity id="rh" oculus-touch-controls="hand: right; model: false"></a-entity>
  </a-entity>
@@ -232,7 +232,7 @@ const COLORS=[0x35d06a,0x29a8ff,0xb65cff,0xffa21f,0xff5fb0,0x20d6c7];
 function avatar(id){
  const g=new T.Group();g.base=COLORS[[...id].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
  const mat=g.mat=slime(g.base),dark=new T.MeshStandardMaterial({color:0x08080a,roughness:.1});
- const b=g.body=new T.Group();g.add(b);
+ const b=g.body=new T.Group();b.scale.y=.8;g.add(b);
  blob(b,mat,.3,0,-.42,.06,1.35,1.05,.95);blob(b,mat,.22,0,-.75,.08,1.1,1,1);
  blob(b,mat,.18,0,0,0,1,1.1,1);blob(b,mat,.1,0,.16,.02,1,1.2,1);blob(b,mat,.07,0,.06,-.14,2.2,.55,1);
  blob(b,mat,.11,0,-.07,-.15,1.2,.85,.9);
